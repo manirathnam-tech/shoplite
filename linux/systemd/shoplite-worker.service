@@ -1,0 +1,13 @@
+[Unit]
+Description=Shoplite order worker
+After=network.target
+
+[Service]
+User=shoplite
+ExecStart=/srv/shoplite/bin/order-worker.sh
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target
