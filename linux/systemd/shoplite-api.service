@@ -1,0 +1,14 @@
+[Unit]
+Description=Shoplite checkout API
+After=network.target
+
+[Service]
+User=shoplite
+ExecStart=/usr/bin/python3 -m http.server 8080 --bind 127.0.0.1 --directory /srv/shoplite/www
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+Type=simple
+
+[Install]
+WantedBy=multi-user.target

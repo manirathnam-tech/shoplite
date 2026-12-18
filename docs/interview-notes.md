@@ -83,3 +83,31 @@ Editing needs `w` on the **file**. Creating, deleting or renaming needs `w` and
 `queue.txt` already existed. The data folder was still `root:root 755`, so a new
 file could not have been created. I fixed it to `shoplite:shoplite 770` and
 verified with `sudo -u shoplite touch`.
+
+---
+
+## Q: A user says the site is down. How do you debug it?
+1. **Reproduce and scope:** can I reach it? Everyone, one region, or one user? Check monitoring.
+2. **Walk the layers, and stop at the first failure:** DNS (`dig`) → network (`ping`/`traceroute`) → port (`nc -zv`, `ss`) → proxy (`curl -i`, read the status code) → app (status, logs).
+3. **What changed?** Deploys, config edits, `/var/log/apt/history.log`, `systemctl cat` for drop-ins.
+4. **Mitigate first** (roll back or restart), then find the root cause.
+5. **Verify and communicate:** same check the user does, status updates, postmortem.
+
+*In ShopLite:* 502 → nginx log "connection refused" to :8080 → `ss` showed the API on 0.0.0.0:8000 → `systemctl cat` showed an unreviewed drop-in. Removed it, verified 200, checked the logs for direct access.
+
+---
+
+## Q: 502 vs 503 vs 504?
+- **502 Bad Gateway:** the proxy got no valid response (refused, crashed) → check the backend runs and is on the expected port.
+- **503 Service Unavailable:** no capacity or no healthy backend (overload, maintenance, ALB with 0 healthy targets) → check health checks and instance count.
+- **504 Gateway Timeout:** the backend is alive but too slow → check app latency, DB queries, proxy timeouts.
+
+---
+
+## Q: Why should an internal service listen on 127.0.0.1, not 0.0.0.0?
+`127.0.0.1` is reachable only from the same machine. `0.0.0.0` means every interface, so it's reachable from the network.
+1. **Smaller attack surface:** what can't be reached can't be attacked.
+2. **No bypassing the proxy:** HTTPS, auth, rate limits and logs live in nginx.
+3. **Defence in depth:** still safe even if a firewall rule is wrong.
+
+*In ShopLite:* a drop-in rebound the API to 0.0.0.0. It broke nothing (0.0.0.0 includes 127.0.0.1), which is exactly why it was dangerous: silent exposure. Caught it with `ss -tlpn`.
