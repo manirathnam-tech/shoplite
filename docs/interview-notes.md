@@ -111,3 +111,68 @@ verified with `sudo -u shoplite touch`.
 3. **Defence in depth:** still safe even if a firewall rule is wrong.
 
 *In ShopLite:* a drop-in rebound the API to 0.0.0.0. It broke nothing (0.0.0.0 includes 127.0.0.1), which is exactly why it was dangerous: silent exposure. Caught it with `ss -tlpn`.
+
+---
+
+## Q: A disk is 95% full in production. Walk me through it.
+- First check the file system which is full and how full it is
+- Identify the folder which it is mounted on and check the size of that folder
+- If the folder is full check the huge file and if it not required delete it
+- Afterwards check the if any process still holds the deleted file, if yes find the owner of that process and if its a service
+  take necessary action it to stop or restart it
+- After that check the reason behindthat fullness and check the unit file and fix it
+
+---
+
+## Q: Why can df and du disagree?
+- df reads filesystem-level accounting. du walks the tree and adds up file sizes. They can disagree when:
+
+* A process still holds a deleted file open. df sees the space used, du doesn't see the file at all.
+* Sparse files exist. du sees the logical size, df sees the physical size on disk.
+
+---
+
+#A server is suddenly slow. What are your first checks, and how do you read load average
+- check the load average with uptime and check number of cores with nproc
+- The three numbers are the load average over the last 1 minute, 5 minutes, and 15 minutes. Each number is roughly the average 
+  count of processes wanting the CPU during that window.
+- The trick is comparing to the number of CPU cores:
+
+Load below the core count means the machine has capacity to spare.
+Load around the core count means fully utilized.
+Load above the core count means processes are queuing for CPU. 
+
+## Q: A disk is 95% full in production. Walk me through it.
+- Impact first: which filesystem (`df -h`), what lives on it, and is it growing? 95% and stable is different from 95% and climbing (run `df` again after a minute).
+- Find what's big: `sudo du -h --max-depth=1 <mount> | sort -h`, and repeat inside the biggest folder.
+- Clean safely:
+  - Live log that's still being written: **truncate it, don't delete it** (`sudo truncate -s 0 <file>`).
+  - Old rotated logs, journal (`journalctl --vacuum-size=200M`), apt cache (`apt clean`): safe to clean.
+  - Databases, backups, app data: check with the owner first.
+- If df and du disagree, a deleted file is still held open: `sudo lsof +L1`, then `ps -o pid,user,unit,cmd -p <PID>`, then `systemctl restart <unit>`.
+- Verify: `df -h` again to prove the space came back.
+- Fix the cause: log rotation, lower the log level, retention policy, plus an alert at 80% so we catch it earlier.
+- Real example (ShopLite SHOP-502): an exporter's DEBUG logs filled a log volume to 96%. The log had been `rm`'d while still open, so df said full and du said 20K. Found it with `lsof +L1` and stopped the service: 96% down to 1%. Growth was about 90 MB/day, so it would have refilled in about 2.5 days without a fix.
+
+## Q: Why can df and du disagree?
+- df asks the filesystem how many blocks are used. du walks the folders and adds up the files it can see.
+- **Deleted but still open (most common):** a process keeps writing to a file that was deleted. The space stays used (df) but no file name exists (du). Fix: `lsof +L1`, then restart that process's service.
+- **Files hidden under a mount point:** files written into a folder before a disk was mounted on top. df counts them; du can't see them.
+- **du without sudo:** it silently skips folders it can't read, so its total is too low.
+- (Not this pair: sparse files make `ls -l` and `du` disagree, not df and du.)
+
+## Q: A server is suddenly slow. What are your first checks, and how do you read load average?
+- `uptime`: three load numbers for 1, 5 and 15 minutes. Compare them with `nproc` (number of cores):
+  - below the core count: spare capacity
+  - about equal: fully used
+  - above: processes are queuing
+- Read the trend: 1-min much higher than 15-min means it's getting worse right now.
+- On Linux, load also counts processes **waiting on disk**, so high load with idle CPU usually means an I/O problem.
+- My order: CPU, then memory, then disk I/O, then disk space, then logs:
+  - `top`: who's using CPU or memory (keys P and M)
+  - `free -h`: look at "available", and whether swap is in use
+  - `vmstat 1`: the `wa` column is time spent waiting on disk
+  - `df -h`: a full disk makes everything fail or slow down
+  - `journalctl -p err --since "30 min ago"`: recent errors
+- Then ask "what changed?": a deploy, a cron job, a traffic spike.
+- One-liner: "I use load as a hint, not the answer. I check CPU, memory, disk I/O and disk space before deciding."
