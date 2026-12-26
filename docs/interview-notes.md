@@ -176,3 +176,23 @@ Load above the core count means processes are queuing for CPU.
   - `journalctl -p err --since "30 min ago"`: recent errors
 - Then ask "what changed?": a deploy, a cron job, a traffic spike.
 - One-liner: "I use load as a hint, not the answer. I check CPU, memory, disk I/O and disk space before deciding."
+
+## Q: A script works when you run it by hand but fails in cron. Why, and how do you debug it?
+- By hand, my shell has loaded .bashrc, has my full PATH, and has a terminal. cron has none of that: a tiny PATH, 
+  no .bashrc variables or aliases, and no terminal, so sudo can't prompt. To debug, I first check journalctl -u cron to confirm it
+  actually ran. If it shows 'discarding output', it printed an error. Then I add >> log 2>&1 and read the real error. Typical 
+  fixes: full paths, set variables in the cron file, and run as a user that doesn't need sudo. Then I verify through cron itself, 
+  not by hand.
+
+## Q: cron vs systemd timers: which do you use in production?
+- For production I use systemd timers. Output goes to the journal automatically, a failed run shows up in systemctl status, 
+  Persistent=true catches up runs missed while the machine was down, and list-timers shows what's scheduled and when it last ran. 
+  I also get service features like User= for least privilege. In my ShopLite project I moved the hourly health snapshot to a timer
+  running as a dedicated user. cron is still fine for quick personal tasks, and you meet it everywhere on older systems, so I 
+  debug it too. A cron job I fixed recently failed silently because cron discarded its errors.
+
+## Q: What's the difference between a shell variable and an environment variable?
+- A shell variable exists only in the current shell. export makes it an environment variable, which means it's copied to every 
+  child process the shell starts, like scripts and tools. It's a one-way copy: a child can't change its parent's value, and both 
+  die with their shell. To make one permanent I put it in ~/.bashrc, but scheduled jobs don't read that file. That's exactly why a
+  cron job of mine failed: the variable it needed only existed in my interactive shell.

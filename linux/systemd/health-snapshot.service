@@ -1,0 +1,7 @@
+[Unit]
+Description=shoplite's hourly health snapshot
+
+[Service]
+User=shoplite
+Type=oneshot
+ExecStart=/srv/shoplite/bin/health-snapshot.sh
